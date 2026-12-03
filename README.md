@@ -1,6 +1,6 @@
 # JStack
 
-JStack is how James Woods works with coding agents in [OpenCode](https://opencode.ai), written down as three agent files, three skills and one script. It's small on purpose. Recent models follow plain instructions well, so JStack holds only what a model can't work out for itself, and rules that must always hold live in OpenCode's permissions.
+JStack is how James Woods works with coding agents in [OpenCode](https://opencode.ai), written down as three agent files and one script. It's small on purpose. Recent models follow plain instructions well, so JStack holds only what a model can't work out for itself, and rules that must always hold live in OpenCode's permissions.
 
 ## How it works
 
@@ -13,11 +13,8 @@ You talk to one session, `jstack`. It answers questions and makes small changes 
 | `agents/jstack.md` | The main session |
 | `agents/builder.md` | Builds one PR from a brief |
 | `agents/reviewer.md` | Reviews and fixes one PR, and writes its description |
-| `skills/writing` | Docs, PR descriptions, tickets and comments |
-| `skills/eval-check` | Checks a measured number before you trust it |
-| `skills/glossary` | Keeps a project's words consistent (optional) |
 | `scripts/jteam` | Worktrees, session lists, PR status and a CI watch that OpenCode doesn't do |
-| `opencode.example.json` | Models per agent, skills path and deny rules |
+| `opencode.example.json` | Models per agent and deny rules |
 
 ## Install
 
@@ -30,7 +27,7 @@ ln -s ~/src/jstack/agents/*.md ~/.config/opencode/agents/
 ln -s ~/src/jstack/scripts/jteam ~/.local/bin/jteam
 ```
 
-Merge `opencode.example.json` into `~/.config/opencode/opencode.json`, and change the models and the skills path to match your setup. Because the agents and script are symlinks, `git pull` updates them.
+Merge `opencode.example.json` into `~/.config/opencode/opencode.json`, and change the models to match your setup. Because the agents and script are symlinks, `git pull` updates them.
 
 `jteam worktree` runs `~/.config/opencode/worktree-setup/<repo>.sh` in each new worktree when that file exists. Have it end with the line `worktree setup ok`.
 
@@ -38,4 +35,4 @@ The tests are `scripts/test-jteam-*.sh`.
 
 ## Credit
 
-JStack started as a fork of Lauren Tan's [pstack](https://github.com/cursor/plugins/tree/main/pstack), and the writing skill grew out of its writing skills. The glossary skill is adapted from Matt Pocock's [domain-modeling](https://github.com/mattpocock/skills/tree/main/skills/engineering/domain-modeling) skill (MIT, copyright 2026 Matt Pocock). MIT licensed, see `LICENSE`.
+JStack started as a fork of Lauren Tan's [pstack](https://github.com/cursor/plugins/tree/main/pstack). MIT licensed, see `LICENSE`.
