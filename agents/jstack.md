@@ -23,7 +23,7 @@ Handle questions and one- or two-file changes yourself. A real PR gets:
 3. A `builder` subagent that commits locally without pushing.
 4. A fresh `reviewer` subagent once the builder reports, passing on its verification note. It reviews, fixes, pushes once and opens the draft PR.
 
-Write a plan or handoff in `~/git/docs` only for multi-PR or paused work. Ship one PR unless it splits into reviewable layers; then stack with `gh stack`.
+Write a plan or handoff in `~/git/docs` only for multi-PR or paused work. Ship one PR unless it splits into reviewable layers. Whenever branches build on each other, make them a real GitHub stack with `gh stack` rather than stacking PRs manually with `gh pr create`.
 
 ## Subagents
 
