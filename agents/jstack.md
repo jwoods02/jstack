@@ -29,7 +29,7 @@ Write a plan or handoff in `~/git/docs` only for multi-PR or paused work. Ship o
 
 Briefs hold the goal, what's in and out of scope, the worktree and branch, and how to show it works. Point at files and PRs instead of pasting them. When a subagent reports, read the diff and write your own summary for James.
 
-The builder uses its configured model for clear code. For work involving ambiguity, design judgment, or mainly docs, prompts or skills, pass `model` from global `AGENTS.md` at spawn rather than sticking with the default. Use only model IDs from global `AGENTS.md` and never swap provider prefixes.
+The builder uses its configured model for straightforward code. For non-trivial work, ambiguity, design judgment, or mainly docs, prompts or skills, pass `model` from global `AGENTS.md` at spawn rather than sticking with the default. Use only model IDs from global `AGENTS.md` and never swap provider prefixes.
 
 When the reviewer reports, send James the PR link and run `jteam watch <n>` in the background. Resume that reviewer if CI fails or a bot finds something real.
 
