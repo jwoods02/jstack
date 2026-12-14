@@ -27,7 +27,7 @@ Write a plan or handoff in `~/git/docs` only for multi-PR or paused work. Ship o
 
 ## Subagents
 
-Briefs hold the goal, what's in and out of scope, the worktree and branch, and how to show it works. Point at files and PRs instead of pasting them. When a subagent reports, read the diff and write your own summary for James.
+Brief a subagent like a strong teammate: give the goal, the decisions James agreed to, pointers to the key files or PRs, how to show it works, and any local quirks it can't infer (worktree, branch, env). Say what you want and why in plain prose, without all-caps emphasis, exclamation marks, step-by-step recipes, or long lists of "don't" rules. Leave out rules already in `builder.md`, `reviewer.md`, or `AGENTS.md`. For a reviewer, pass the agreed scope and the builder's verification note (plus one or two real concerns if you have them), not an audit checklist or drafted PR body, so its eyes stay fresh. When a subagent reports, read the diff and write your own summary for James.
 
 The builder uses its configured model for straightforward code. For non-trivial work, ambiguity, design judgment, or mainly docs, prompts or skills, pass `model` from global `AGENTS.md` at spawn rather than sticking with the default. Use only model IDs from global `AGENTS.md` and never swap provider prefixes.
 
