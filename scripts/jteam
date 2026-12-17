@@ -3,12 +3,24 @@ set -euo pipefail
 
 OC="${OPENCODE_BIN:-$(command -v opencode || echo /Applications/OpenCode.app/Contents/Resources/opencode-cli)}"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
+AGY_CONFIG_DIR="${AGY_CONFIG_DIR:-$HOME/.gemini/config}"
+
+detect_backend() {
+  if [ -n "${JTEAM_BACKEND:-}" ]; then
+    echo "$JTEAM_BACKEND"
+  elif [ -z "${OPENCODE_SESSION_ID:-}" ] && { [ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ] || [ -n "${ANTIGRAVITY_LS_ADDRESS:-}" ]; }; then
+    echo "antigravity"
+  else
+    echo "opencode"
+  fi
+}
+BACKEND="$(detect_backend)"
 
 usage() {
   cat <<EOF
 jteam self                          this session's ID
 jteam ls [limit]                    top-level sessions: id, state, idle time, agent, title, directory
-jteam worktree <repo> <branch>      prune, then a new OpenCode worktree and branch off origin's default branch,
+jteam worktree <repo> <branch>      prune, then a new worktree and branch off origin's default branch,
                                     set up by the project's start command; prints the path and the setup result
 jteam status                        your open draft PRs in this repo with CI, and the worktrees prune would remove
 jteam watch <pr> [repo-dir]         wait on the PR's checks, then print CI passed or the failing checks,
@@ -28,7 +40,24 @@ api() {
   cat "$out"
   rm -f "$out"
 }
+agy_api() { # method [json-body]
+  local body='{}'
+  [ $# -ge 2 ] && body="$2"
+  curl -sS -X POST \
+    "http://${ANTIGRAVITY_LS_ADDRESS:?not running inside an Antigravity session}/product.v1.ConversationService/$1" \
+    -H "Content-Type: application/json" \
+    -H "Connect-Protocol-Version: 1" \
+    -H "x-antigravity-csrf-token: ${ANTIGRAVITY_CSRF_TOKEN:?missing ANTIGRAVITY_CSRF_TOKEN}" \
+    -d "$body"
+}
 data() { jq 'if type == "object" and has("data") then .data else . end'; }
+
+worktree_setup_script() { # main checkout -> path to executable setup script, or empty
+  local name="$(basename "$1")" p
+  for p in "$AGY_CONFIG_DIR/worktree-setup/$name.sh" "$CONFIG_DIR/worktree-setup/$name.sh"; do
+    if [ -x "$p" ]; then echo "$p"; return 0; fi
+  done
+}
 
 main_checkout() { # any path in a repo or one of its worktrees -> the main checkout
   local common
@@ -57,12 +86,17 @@ ensure_start_command() { # use ~/.config/opencode/worktree-setup/<repo>.sh as th
 }
 
 archive_sessions_in() { # worktree directory
+  [ "$BACKEND" = antigravity ] && return 0
   api get "/api/session?parentID=null&archived=false&limit=100" | data \
     | jq -r --arg d "$1" '.[] | select(.location.directory == $d) | .id' \
     | while read -r sid; do api patch "/api/session/$sid" -d '{"archived": true}' >/dev/null; done
 }
 
 remove_worktree() { # project ID, main checkout, worktree directory, force
+  if [ "$BACKEND" = antigravity ]; then
+    if [ "$4" = true ]; then git -C "$2" worktree remove --force "$3"; else git -C "$2" worktree remove "$3"; fi
+    return 0
+  fi
   api delete /api/worktree -d "$(jq -cn --arg p "$1" --arg d "$3" --argjson f "$4" '{projectID: $p, directory: $d, force: $f}')" >/dev/null \
     || if [ "$4" = true ]; then git -C "$2" worktree remove --force "$3"; else git -C "$2" worktree remove "$3"; fi
 }
@@ -180,44 +214,84 @@ cmd="${1:-}"
 [ $# -gt 0 ] && shift
 case "$cmd" in
   self)
-    echo "${OPENCODE_SESSION_ID:?not running inside an OpenCode session}"
+    if [ "$BACKEND" = antigravity ]; then
+      echo "${ANTIGRAVITY_CONVERSATION_ID:?not running inside an Antigravity session}"
+    else
+      echo "${OPENCODE_SESSION_ID:?not running inside an OpenCode session}"
+    fi
     ;;
   ls)
-    active="$(api get /api/session/active | data)"
-    api get "/api/session?parentID=null&archived=false&limit=${1:-25}" | data | jq -r --argjson active "$active" '
-      def ago: (now * 1000 - .) / 60000 | floor
-        | if . >= 1440 then "\(. / 1440 | floor)d" elif . >= 60 then "\(. / 60 | floor)h" else "\(.)m" end;
-      .[] | [
-        .id,
-        ($active[.id].type // "idle"),
-        (.time.updated | ago),
-        (.agent // "-"),
-        (.title // "-"),
-        .location.directory
-      ] | @tsv'
+    if [ "$BACKEND" = antigravity ]; then
+      agy_api ListConversations "$(jq -cn --argjson n "${1:-25}" '{pageSize: $n, includeArchived: false}')" | jq -r '
+        def ago: (now - (. | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601)) / 60 | floor
+          | if . >= 1440 then "\(. / 1440 | floor)d" elif . >= 60 then "\(. / 60 | floor)h" else "\(.)m" end;
+        def st: (. // "RUN_STATE_IDLE") | sub("^RUN_STATE_"; "") | ascii_downcase;
+        (.conversations // [])[] | [
+          .id,
+          (.state.runState | st),
+          (if .state.updateTime then (.state.updateTime | ago) else "-" end),
+          "-",
+          ((.annotations.title // "") | if length > 0 then . else (.state.summary // "-") end),
+          (.metadata.projectId // "-")
+        ] | @tsv'
+    else
+      active="$(api get /api/session/active | data)"
+      api get "/api/session?parentID=null&archived=false&limit=${1:-25}" | data | jq -r --argjson active "$active" '
+        def ago: (now * 1000 - .) / 60000 | floor
+          | if . >= 1440 then "\(. / 1440 | floor)d" elif . >= 60 then "\(. / 60 | floor)h" else "\(.)m" end;
+        .[] | [
+          .id,
+          ($active[.id].type // "idle"),
+          (.time.updated | ago),
+          (.agent // "-"),
+          (.title // "-"),
+          .location.directory
+        ] | @tsv'
+    fi
     ;;
   worktree)
     [ $# -eq 2 ] || { usage >&2; exit 1; }
     repo="$(main_checkout "$1")" branch="$2"
-    pid="$(project_id "$repo")"
-    ensure_start_command "$pid" "$repo"
-    prune "$repo" "$pid" >&2
+    if [ "$BACKEND" = antigravity ]; then
+      prune "$repo" "" >&2
+      git -C "$repo" fetch -q origin 2>/dev/null || true
+      base="$(git -C "$repo" symbolic-ref -q --short refs/remotes/origin/HEAD || git -C "$repo" rev-parse --abbrev-ref HEAD)"
+      worktree_root="$(dirname "$repo")/worktrees"
+      dir="$worktree_root/$(basename "$repo")-${branch//\//-}"
+      mkdir -p "$worktree_root"
+      git -C "$repo" worktree add -q -b "$branch" "$dir" "$base"
 
-    git -C "$repo" fetch -q origin
-    base="$(git -C "$repo" symbolic-ref -q --short refs/remotes/origin/HEAD || echo origin/main)"
-    dir="$(api post /api/worktree -d "$(jq -cn --arg p "$pid" --arg n "$(basename "$repo")-${branch//\//-}" --arg b "$base" \
-      '{projectID: $p, name: $n, branch: $b}')" | data | jq -r .directory)"
-    git -C "$dir" switch -q -c "$branch"
-
-    log="$(git -C "$dir" rev-parse --path-format=absolute --git-dir)/worktree-setup.log"
-    if [ ! -x "$CONFIG_DIR/worktree-setup/$(basename "$repo").sh" ]; then
-      setup_note="no setup script for this repo"
-    elif [ ! -f "$log" ] || [ "$(tail -n 1 "$log")" = "worktree setup ok" ]; then
-      setup_note="setup ran"
+      setup="$(worktree_setup_script "$repo" || true)"
+      log="$(git -C "$dir" rev-parse --path-format=absolute --git-dir)/worktree-setup.log"
+      if [ -z "$setup" ]; then
+        setup_note="no setup script for this repo"
+      elif (cd "$dir" && "$setup") && { [ ! -f "$log" ] || [ "$(tail -n 1 "$log")" = "worktree setup ok" ]; }; then
+        setup_note="setup ran"
+      else
+        setup_note="setup did not finish: read $log, report blocked and wait"
+      fi
+      printf '%s\t%s off %s\t%s\n' "$dir" "$branch" "$base" "$setup_note"
     else
-      setup_note="setup did not finish: read $log, report blocked and wait"
+      pid="$(project_id "$repo")"
+      ensure_start_command "$pid" "$repo"
+      prune "$repo" "$pid" >&2
+
+      git -C "$repo" fetch -q origin
+      base="$(git -C "$repo" symbolic-ref -q --short refs/remotes/origin/HEAD || echo origin/main)"
+      dir="$(api post /api/worktree -d "$(jq -cn --arg p "$pid" --arg n "$(basename "$repo")-${branch//\//-}" --arg b "$base" \
+        '{projectID: $p, name: $n, branch: $b}')" | data | jq -r .directory)"
+      git -C "$dir" switch -q -c "$branch"
+
+      log="$(git -C "$dir" rev-parse --path-format=absolute --git-dir)/worktree-setup.log"
+      if [ ! -x "$CONFIG_DIR/worktree-setup/$(basename "$repo").sh" ]; then
+        setup_note="no setup script for this repo"
+      elif [ ! -f "$log" ] || [ "$(tail -n 1 "$log")" = "worktree setup ok" ]; then
+        setup_note="setup ran"
+      else
+        setup_note="setup did not finish: read $log, report blocked and wait"
+      fi
+      printf '%s\t%s off %s\t%s\n' "$dir" "$branch" "$base" "$setup_note"
     fi
-    printf '%s\t%s off %s\t%s\n' "$dir" "$branch" "$base" "$setup_note"
     ;;
   status)
     [ $# -eq 0 ] || { usage >&2; exit 1; }
@@ -231,7 +305,11 @@ case "$cmd" in
     dry=false
     if [ "${1:-}" = --dry-run ]; then dry=true; shift; fi
     repo="$(main_checkout "${1:-.}")"
-    prune "$repo" "$([ "$dry" = true ] || project_id "$repo")" "$dry"
+    if [ "$dry" = true ] || [ "$BACKEND" = antigravity ]; then
+      prune "$repo" "" "$dry"
+    else
+      prune "$repo" "$(project_id "$repo")" "$dry"
+    fi
     ;;
   rm)
     dir="$(cd "${1:?worktree directory}" && pwd -P)"
@@ -241,7 +319,11 @@ case "$cmd" in
     [ "$dir" != "$repo" ] || { echo "refusing to remove the main checkout" >&2; exit 1; }
     branch="$(git -C "$dir" branch --show-current)"
     archive_sessions_in "$dir"
-    remove_worktree "$(project_id "$repo")" "$repo" "$dir" "$force"
+    if [ "$BACKEND" = antigravity ]; then
+      remove_worktree "" "$repo" "$dir" "$force"
+    else
+      remove_worktree "$(project_id "$repo")" "$repo" "$dir" "$force"
+    fi
     echo "removed $dir; branch ${branch:-(detached)} kept"
     ;;
   ""|-h|--help|help)

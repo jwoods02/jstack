@@ -1,6 +1,6 @@
 # JStack
 
-JStack is how James Woods works with coding agents in [OpenCode](https://opencode.ai), written down as three agent files, three skills and one script. It's small on purpose. Recent models follow plain instructions well, so JStack holds only what a model can't work out for itself, and rules that must always hold live in OpenCode's permissions.
+JStack is how James Woods works with coding agents in [OpenCode](https://opencode.ai) and [Antigravity](https://antigravity.google), written down as three agent files, three skills and one script. It's small on purpose. Recent models follow plain instructions well, so JStack holds only what a model can't work out for itself, and rules that must always hold live in permissions or hooks.
 
 ## How it works
 
@@ -13,15 +13,18 @@ You talk to one session, `jstack`. It answers questions and makes small changes 
 | `agents/jstack.md` | The main session |
 | `agents/builder.md` | Builds one PR from a brief |
 | `agents/reviewer.md` | Reviews and fixes one PR, and writes its description |
+| `antigravity/` | Antigravity plugin: main session rules, `builder` and `reviewer` subagents, and skills |
 | `skills/writing` | Docs, PR descriptions, tickets and comments |
 | `skills/eval-check` | Checks a measured number before you trust it |
 | `skills/glossary` | Keeps a project's words consistent (optional) |
-| `scripts/jteam` | Worktrees, session lists, PR status and a CI watch that OpenCode doesn't do |
+| `scripts/jteam` | Worktrees, session lists, PR status and a CI watch for OpenCode and Antigravity |
 | `opencode.example.json` | Models per agent, skills path and deny rules |
 
 ## Install
 
-You need OpenCode V2, `git`, `jq` and `gh`, plus the [`gh stack`](https://github.com/github/gh-stack) extension for stacked PRs.
+You need `git`, `jq` and `gh`, plus the [`gh stack`](https://github.com/github/gh-stack) extension for stacked PRs.
+
+### OpenCode
 
 ```sh
 git clone https://github.com/jwoods02/jstack ~/src/jstack
@@ -32,7 +35,18 @@ ln -s ~/src/jstack/scripts/jteam ~/.local/bin/jteam
 
 Merge `opencode.example.json` into `~/.config/opencode/opencode.json`, and change the models and the skills path to match your setup. Because the agents and script are symlinks, `git pull` updates them.
 
-`jteam worktree` runs `~/.config/opencode/worktree-setup/<repo>.sh` in each new worktree when that file exists. Have it end with the line `worktree setup ok`.
+### Antigravity
+
+```sh
+git clone https://github.com/jwoods02/jstack ~/src/jstack
+mkdir -p ~/.gemini/config/plugins ~/.local/bin
+ln -s ~/src/jstack/antigravity ~/.gemini/config/plugins/jstack
+ln -s ~/src/jstack/scripts/jteam ~/.local/bin/jteam
+```
+
+Because the plugin directory and script are symlinks, `git pull` updates the rules, subagents, skills and `jteam` together. `jteam` detects Antigravity automatically from `ANTIGRAVITY_CONVERSATION_ID` / `ANTIGRAVITY_LS_ADDRESS` (override with `JTEAM_BACKEND=antigravity|opencode`).
+
+`jteam worktree` runs `~/.gemini/config/worktree-setup/<repo>.sh` (in Antigravity) or `~/.config/opencode/worktree-setup/<repo>.sh` in each new worktree when that file exists. Have it end with the line `worktree setup ok`.
 
 The tests are `scripts/test-jteam-*.sh`.
 

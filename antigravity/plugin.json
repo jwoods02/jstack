@@ -1,0 +1,6 @@
+{
+  "name": "jstack",
+  "displayName": "JStack",
+  "version": "1.0.0",
+  "description": "James Woods' agent workflow: main session rules, builder and reviewer subagents, and writing, eval-check and glossary skills."
+}
